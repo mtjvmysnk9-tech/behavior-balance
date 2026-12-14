@@ -160,6 +160,11 @@ function fmtSigned(value) {
   return number > 0 ? `+${number}` : String(number);
 }
 
+function fmtScore(value) {
+  const number = Number(value) || 0;
+  return Number.isInteger(number) ? String(number) : number.toFixed(1);
+}
+
 function fmtDate(iso) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
@@ -229,7 +234,7 @@ const MODE_META = {
   self: { label: '自我关注行为', hint: '每一次照顾自己都会赚取精力币' },
 };
 
-const POST_TYPE_LABEL = { card: '标签卡', balance: '余额', mood: '心情' };
+const POST_TYPE_LABEL = { card: '镜像', balance: '余额', mood: '心情' };
 
 function renderLogin(ctx) {
   const page = el('div', 'auth');
@@ -269,7 +274,7 @@ function renderLogin(ctx) {
   card.append(guest);
 
   card.append(el('p', 'auth-note', '管理员使用管理账号登录；游客记录同样保存，可用于项目分析。'));
-  card.append(el('p', 'auth-version', '示教版 v0.1 · 题库与行为清单为占位内容，定稿后替换'));
+  card.append(el('p', 'auth-version', '示教版 v0.2 · 追星心理镜像为 CTB 项目定稿题库'));
   page.append(card);
 
   let mode = 'login';
@@ -496,12 +501,74 @@ async function renderRecord(ctx) {
   return page;
 }
 
+const MIRROR_RANGES = ['0−25', '26−50', '51−75', '76−100'];
+
+function mirrorRange(tier) {
+  const index = Math.min(Math.max(Number(tier) || 1, 1), MIRROR_RANGES.length) - 1;
+  return MIRROR_RANGES[index];
+}
+
+function radarNode(dims) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const size = 360;
+  const center = size / 2;
+  const radius = 102;
+  const labelRadius = 128;
+  const angle = (index) => ((-90 + index * 72) * Math.PI) / 180;
+  const point = (index, r) => [center + Math.cos(angle(index)) * r, center + Math.sin(angle(index)) * r];
+  const make = (tag, attrs) => {
+    const node = document.createElementNS(NS, tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+    return node;
+  };
+
+  const svg = make('svg', { viewBox: `0 0 ${size} ${size}`, class: 'radar-svg', role: 'img', 'aria-label': '五维镜像雷达图' });
+
+  for (const level of [5, 10, 15, 20]) {
+    const r = (level / 20) * radius;
+    svg.append(make('polygon', {
+      points: [0, 1, 2, 3, 4].map((index) => point(index, r).map((value) => value.toFixed(1)).join(',')).join(' '),
+      class: level === 20 ? 'radar-ring radar-ring-outer' : 'radar-ring',
+    }));
+  }
+
+  for (let index = 0; index < 5; index += 1) {
+    const [x, y] = point(index, radius);
+    svg.append(make('line', { x1: center, y1: center, x2: x.toFixed(1), y2: y.toFixed(1), class: 'radar-axis' }));
+  }
+
+  const scaled = dims.map((dim) => (Math.max(0, Math.min(20, Number(dim.score) || 0)) / 20) * radius);
+  svg.append(make('polygon', {
+    points: scaled.map((r, index) => point(index, r).map((value) => value.toFixed(1)).join(',')).join(' '),
+    class: 'radar-data',
+  }));
+  scaled.forEach((r, index) => {
+    const [x, y] = point(index, r);
+    svg.append(make('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: 3, class: 'radar-dot' }));
+  });
+
+  dims.forEach((dim, index) => {
+    const [x, y] = point(index, labelRadius);
+    const text = make('text', {
+      x: x.toFixed(1),
+      y: y.toFixed(1),
+      class: 'radar-label',
+      'text-anchor': Math.abs(x - center) < 12 ? 'middle' : x > center ? 'start' : 'end',
+      'dominant-baseline': 'middle',
+    });
+    text.textContent = dim.name;
+    svg.append(text);
+  });
+
+  return svg;
+}
+
 async function renderTest(ctx) {
-  const content = ctx.state.content;
-  if (!content) return errorPanel({ code: 'service_unavailable' }, ctx);
+  const mirror = ctx.state.content?.mirror;
+  if (!mirror) return errorPanel({ code: 'service_unavailable' }, ctx);
 
   const page = el('div', 'page page-test');
-  const container = el('div', 'test-container');
+  const container = el('div', 'mirror');
   page.append(container);
 
   try {
@@ -511,125 +578,226 @@ async function renderTest(ctx) {
     if (error instanceof ApiError && error.status === 401) throw error;
   }
 
-  function showIntro() {
+  function topRow(onHistory, historyActive = false) {
+    const row = el('div', 'mirror-top');
+    row.append(el('span', 'mirror-brand', '✦ STAR MIRROR'));
+    if (onHistory) {
+      const pill = el('button', 'mirror-history-pill', '我的记录');
+      pill.type = 'button';
+      pill.classList.toggle('active', historyActive);
+      pill.addEventListener('click', onHistory);
+      row.append(pill);
+    }
+    return row;
+  }
+
+  function showHome() {
     container.textContent = '';
-    const card = el('section', 'card intro-card');
-    card.append(
-      el('p', 'eyebrow', '行为检查'),
-      el('h2', 'intro-title', '看看最近的你，天平偏向哪一边'),
-      el('p', 'intro-text', '10 道题，大约 2 分钟。没有对错，凭第一感觉选就好。结果会生成一张属于你的标签卡，可以分享到广场。'),
+    container.append(topRow(() => void showHistory()));
+
+    const hero = el('section', 'mirror-hero');
+    const ring = el('div', 'mirror-ring');
+    ring.append(
+      el('span', 'mirror-ring-num', String(mirror.questions.length)),
+      el('span', 'mirror-ring-label', 'SCENES'),
     );
-    const start = actionButton('开始检查', 'btn btn-dark btn-block', showFlow);
-    card.append(start);
-    container.append(card);
+    hero.append(ring);
+    hero.append(el('h1', 'mirror-title', mirror.title));
+    hero.append(el('p', 'mirror-sub', mirror.subtitle));
+
+    const cta = el('button', 'mirror-cta');
+    cta.type = 'button';
+    cta.append(el('span', null, '开始测试'), el('span', 'mirror-cta-arrow', '→'));
+    cta.addEventListener('click', () => showFlow());
+    hero.append(cta);
+    container.append(hero);
+
+    if (ctx.state.latestTest) {
+      const last = ctx.state.latestTest;
+      const card = el('button', 'mirror-last');
+      card.type = 'button';
+      const line = el('span', 'mirror-last-line');
+      line.append(el('span', 'mirror-last-label', '上次测于'), el('span', 'mirror-last-date', fmtDate(last.createdAt)));
+      const meta = el('span', 'mirror-last-meta');
+      meta.append(el('span', 'mirror-last-tier', last.tierName || ''), el('span', 'mirror-last-score', `${fmtScore(last.score)} 分`));
+      card.append(line, meta);
+      card.addEventListener('click', () => showResult(last));
+      container.append(card);
+    }
+
+    const info = el('section', 'mirror-info');
+    const tags = el('div', 'mirror-info-tags');
+    tags.append(el('span', 'mirror-info-tag', '10 幕日常情景'), el('span', 'mirror-info-tag', '只描述投入方式'));
+    info.append(tags);
+    info.append(el('p', 'mirror-info-text', '每一幕都没有标准答案，选的只是那一刻的你，而不是“你应该是谁”。结果仅映照此刻的投入方式，不构成任何心理诊断。'));
+    container.append(info);
+
+    container.append(el('p', 'mirror-foot', '· 安静地看一眼自己，就很好 ·'));
   }
 
   function showResult(result) {
     container.textContent = '';
-    const meta = content.tiers.find((tier) => tier.tier === result.tier) || content.tiers[0];
-    const card = el('article', `tier-card tier-${result.tier}`);
-    const top = el('div', 'tier-top');
-    top.append(el('span', 'tier-badge', `LEVEL ${result.tier}`), el('span', 'tier-date', fmtDate(result.createdAt)));
-    card.append(top);
-    card.append(el('h2', 'tier-name', meta.name));
-    const score = el('div', 'tier-score');
-    score.append(el('span', 'tier-score-value', String(result.score)), el('span', 'tier-score-max', '/ 100'));
+    container.append(topRow(() => void showHistory()));
+
+    const dims = Array.isArray(result.dims) ? result.dims : [];
+    const card = el('section', 'mirror-result');
+    card.append(el('p', 'mirror-eyebrow', 'YOUR MIRROR'));
+
+    if (dims.length === 5) {
+      const radar = el('div', 'mirror-radar');
+      radar.append(radarNode(dims));
+      card.append(radar);
+    }
+
+    card.append(el('span', 'mirror-tier-pill', result.tierName || ''));
+    const score = el('div', 'mirror-score');
+    score.append(el('span', 'mirror-score-value', fmtScore(result.score)), el('span', 'mirror-score-max', '/ 100'));
     card.append(score);
-    card.append(el('p', 'tier-tagline', meta.tagline));
-    const dots = el('div', 'tier-dots');
-    for (let index = 1; index <= 5; index += 1) dots.append(el('span', `dot${index <= result.tier ? ' on' : ''}`));
-    card.append(dots);
+    card.append(el('p', 'mirror-range', `总分 · ${mirrorRange(result.tier)} 区间`));
+    if (result.tagline) card.append(el('p', 'mirror-tagline', `「${result.tagline}」`));
+    card.append(el('p', 'mirror-date', `测于 ${fmtDateTime(result.createdAt)}`));
+
+    if (result.insight) {
+      const insight = el('div', 'mirror-insight');
+      insight.append(el('span', 'mirror-insight-label', '镜像速写'), el('p', 'mirror-insight-text', result.insight));
+      card.append(insight);
+    }
+
+    if (dims.length) {
+      const list = el('div', 'mirror-dims');
+      list.append(el('p', 'mirror-dims-title', '五维细分解析'));
+      for (const dim of dims) {
+        const row = el('article', 'mirror-dim');
+        const head = el('div', 'mirror-dim-head');
+        const left = el('div', 'mirror-dim-id');
+        left.append(el('span', 'mirror-dim-name', dim.name || ''), el('span', 'mirror-dim-level', dim.level || ''));
+        head.append(left, el('span', 'mirror-dim-score', `${fmtScore(dim.score)} / 20`));
+        row.append(head);
+        const bar = el('div', 'mirror-dim-bar');
+        const fill = el('span', 'mirror-dim-fill');
+        fill.style.width = `${(Math.max(0, Math.min(20, Number(dim.score) || 0)) / 20) * 100}%`;
+        bar.append(fill);
+        row.append(bar);
+        row.append(el('p', 'mirror-dim-text', dim.text || ''));
+        list.append(row);
+      }
+      card.append(list);
+    } else {
+      card.append(el('p', 'mirror-dim-text', '这是一条旧版检查结果，只有总分与层级；重新测一次就能看到五维解析。'));
+    }
+
     container.append(card);
 
-    const actions = el('div', 'test-actions');
-    actions.append(
-      actionButton('去记一笔', 'btn btn-primary', () => ctx.go('#/record')),
-      shareResultButton(),
-      actionButton('重新测一次', 'btn btn-soft', showFlow),
-    );
-    container.append(actions);
-    container.append(el('p', 'test-note', '结果仅用于这次项目的行为记录对比，不作为心理诊断。'));
-  }
-
-  function shareResultButton() {
-    const button = actionButton('分享到广场', 'btn btn-ghost');
-    button.addEventListener('click', async () => {
-      button.disabled = true;
+    const actions = el('div', 'mirror-actions');
+    const again = el('button', 'mirror-btn primary', '再测一次');
+    again.type = 'button';
+    again.addEventListener('click', () => showFlow());
+    const share = el('button', 'mirror-btn', '分享到广场');
+    share.type = 'button';
+    share.addEventListener('click', async () => {
+      share.disabled = true;
       try {
         await api('/api/posts', { method: 'POST', body: { type: 'card' } });
         ctx.toast('已分享到广场');
       } catch (error) {
         ctx.toast(errorText(error), 'error');
       } finally {
-        button.disabled = false;
+        share.disabled = false;
       }
     });
-    return button;
+    const historyBtn = el('button', 'mirror-btn', '我的记录');
+    historyBtn.type = 'button';
+    historyBtn.addEventListener('click', () => void showHistory());
+    actions.append(again, share, historyBtn);
+    container.append(actions);
+
+    container.append(el('p', 'mirror-disclaimer', '结果仅用于这次项目的行为记录对比，不作为心理诊断。'));
+    container.append(el('p', 'mirror-foot', '· 安静地看一眼自己，就很好 ·'));
   }
 
   function showFlow() {
     container.textContent = '';
-    const flow = el('section', 'card test-flow');
-    const progress = el('div', 'test-progress');
-    const fill = el('div', 'test-progress-fill');
-    progress.append(fill);
-    const step = el('p', 'test-step');
-    const question = el('h2', 'test-question');
-    const options = el('div', 'test-options');
-    const back = el('button', 'btn-link', '上一题');
+    const total = mirror.questions.length;
+    const quiz = el('section', 'mirror-quiz');
+    const head = el('div', 'mquiz-head');
+    const back = el('button', 'mquiz-back', '‹ 上一题');
     back.type = 'button';
-    flow.append(progress, step, question, options, back);
-    container.append(flow);
+    const step = el('span', 'mquiz-step');
+    head.append(back, step, el('span', 'mquiz-head-spacer'));
+    const progress = el('div', 'mquiz-progress');
+    const fill = el('div', 'mquiz-progress-fill');
+    progress.append(fill);
+    const body = el('div', 'mquiz-body');
+    const tag = el('span', 'mquiz-tag');
+    const question = el('p', 'mquiz-question');
+    const options = el('div', 'mquiz-options');
+    const hint = el('p', 'mquiz-hint', '选择后自动进入下一幕 · 随时可以返回修改');
+    body.append(tag, question, options, hint);
+    quiz.append(head, progress, body);
+    container.append(quiz);
 
+    const answers = {};
     let index = 0;
     let sending = false;
-    const answers = {};
+    let advanceTimer = null;
 
     function paint() {
-      const current = content.questions[index];
-      step.textContent = `第 ${index + 1} / ${content.questions.length} 题`;
-      fill.style.width = `${(index / content.questions.length) * 100}%`;
+      const current = mirror.questions[index];
+      step.textContent = `第 ${index + 1} / ${total} 题`;
+      fill.style.width = `${(index / total) * 100}%`;
+      tag.textContent = current.scene ? `${current.scene} · ${current.title}` : current.title || '';
       question.textContent = current.text;
       options.textContent = '';
-      for (const option of current.options) {
-        const button = el('button', `test-option${answers[current.id] === option.id ? ' chosen' : ''}`, option.text);
+      current.options.forEach((option, optionIndex) => {
+        const button = el('button', `mopt${answers[current.id] === option.id ? ' chosen' : ''}`);
         button.type = 'button';
+        button.append(el('span', 'mopt-badge', String.fromCharCode(65 + optionIndex)));
+        button.append(el('span', 'mopt-text', option.text));
         button.addEventListener('click', () => choose(current.id, option.id));
         options.append(button);
-      }
-      back.classList.toggle('hidden', index === 0);
+      });
+      back.classList.toggle('hidden', index === 0 || sending);
     }
 
     function choose(questionId, optionId) {
       if (sending) return;
       answers[questionId] = optionId;
-      if (index < content.questions.length - 1) {
-        index += 1;
-        paint();
-      } else {
-        void submit();
-      }
+      paint();
+      clearTimeout(advanceTimer);
+      advanceTimer = setTimeout(() => {
+        if (index < total - 1) {
+          index += 1;
+          paint();
+        } else {
+          void submit();
+        }
+      }, 190);
     }
 
     async function submit() {
       sending = true;
+      clearTimeout(advanceTimer);
       fill.style.width = '100%';
-      step.textContent = '正在生成你的标签卡…';
-      question.textContent = '';
-      options.textContent = '';
+      step.textContent = '正在生成镜像…';
       back.classList.add('hidden');
+      body.textContent = '';
+      const waiting = el('div', 'mquiz-waiting');
+      waiting.append(el('span', 'loading-dot'), el('p', 'mquiz-waiting-text', '正在把你选的十幕，收进一面镜子里…'));
+      body.append(waiting);
       try {
         const data = await api('/api/test', {
           method: 'POST',
           body: { id: crypto.randomUUID(), answers },
         });
         ctx.state.latestTest = data.result;
-        ctx.toast('标签卡已生成');
+        ctx.toast('镜像已生成');
         showResult(data.result);
       } catch (error) {
         ctx.toast(errorText(error), 'error');
         sending = false;
-        index = content.questions.length - 1;
+        index = total - 1;
+        body.textContent = '';
+        body.append(tag, question, options, hint);
         paint();
       }
     }
@@ -643,8 +811,63 @@ async function renderTest(ctx) {
     paint();
   }
 
-  if (ctx.state.latestTest) showResult(ctx.state.latestTest);
-  else showIntro();
+  async function showHistory() {
+    container.textContent = '';
+    container.append(topRow(null));
+    const headRow = el('div', 'mirror-history-head');
+    const back = el('button', 'mquiz-back', '‹ 返回');
+    back.type = 'button';
+    back.addEventListener('click', showHome);
+    headRow.append(back, el('span', 'mirror-history-title', '我的镜像记录'));
+    container.append(headRow);
+
+    const section = el('section', 'mirror-history');
+    section.append(loadingCard('正在读取记录…'));
+    container.append(section);
+
+    let data;
+    try {
+      data = await api('/api/test/history');
+    } catch (error) {
+      section.textContent = '';
+      section.append(el('p', 'mirror-info-text', errorText(error)));
+      return;
+    }
+    const results = data.results || [];
+    section.textContent = '';
+    if (!results.length) {
+      section.append(el('p', 'mirror-info-text', '还没有测过。回到首页，从十幕情景开始。'));
+      container.append(el('p', 'mirror-foot', '· 安静地看一眼自己，就很好 ·'));
+      return;
+    }
+
+    const best = Math.max(...results.map((entry) => Number(entry.score) || 0));
+    const stats = el('div', 'mirror-history-stats');
+    for (const [label, value] of [
+      ['测试次数', String(results.length)],
+      ['最高分', fmtScore(best)],
+      ['最近一次', fmtScore(results[0].score)],
+    ]) {
+      const cell = el('div', 'mirror-history-stat');
+      cell.append(el('span', 'mhs-value', value), el('span', 'mhs-label', label));
+      stats.append(cell);
+    }
+    section.append(stats);
+
+    const list = el('div', 'mirror-history-list');
+    for (const entry of results) {
+      const row = el('button', 'mirror-history-item');
+      row.type = 'button';
+      const when = el('span', 'mhi-date', fmtDateTime(entry.createdAt));
+      row.append(when, el('span', 'mhi-tier', entry.tierName || ''), el('span', 'mhi-score', `${fmtScore(entry.score)} 分`));
+      row.addEventListener('click', () => showResult(entry));
+      list.append(row);
+    }
+    section.append(list);
+    container.append(el('p', 'mirror-foot', '· 安静地看一眼自己，就很好 ·'));
+  }
+
+  showHome();
   return page;
 }
 
@@ -662,7 +885,7 @@ async function renderSquare(ctx) {
     card.append(el('h2', 'card-title', '分享点什么'));
     const actions = el('div', 'share-actions');
     for (const item of [
-      { type: 'card', title: '我的标签卡', desc: '这次检查的结果' },
+      { type: 'card', title: '我的镜像', desc: '最近一次测试的结果' },
       { type: 'balance', title: '我的余额', desc: '当前的天平状态' },
       { type: 'mood', title: '今天的心情', desc: '顺手记一笔情绪' },
     ]) {
@@ -757,7 +980,7 @@ async function renderSquare(ctx) {
     feed.append(head);
     if (!posts.length) {
       const empty = el('section', 'card empty-card');
-      empty.append(el('p', 'empty-title', '广场还很安静'), el('p', 'empty-text', '分享一张标签卡或余额，让天平们互相看见。'));
+      empty.append(el('p', 'empty-title', '广场还很安静'), el('p', 'empty-text', '分享一张镜像卡或余额，让天平们互相看见。'));
       feed.append(empty);
       return;
     }
@@ -777,9 +1000,9 @@ async function renderSquare(ctx) {
     if (post.type === 'card') {
       const mini = el('div', `mini-tier tier-${post.payload.tier}`);
       mini.append(
-        el('span', 'mini-level', `LV.${post.payload.tier}`),
+        el('span', 'mini-level', '镜像'),
         el('span', 'mini-name', post.payload.tierName || ''),
-        el('span', 'mini-score', String(post.payload.score ?? '')),
+        el('span', 'mini-score', fmtScore(post.payload.score ?? '')),
       );
       body.append(mini);
       if (post.payload.tagline) body.append(el('p', 'post-text', post.payload.tagline));
@@ -845,7 +1068,7 @@ async function renderMe(ctx) {
   for (const item of [
     ['精力币余额', String(me.balance)],
     ['记录笔数', String(me.recordsCount)],
-    ['行为检查', `${me.testsCount} 次`],
+    ['镜像测试', `${me.testsCount} 次`],
   ]) {
     const cell = el('div', 'profile-stat');
     cell.append(el('span', 'ps-value', item[1]), el('span', 'ps-label', item[0]));
@@ -856,11 +1079,11 @@ async function renderMe(ctx) {
 
   if (me.latestTest) {
     const testCard = el('section', 'card mini-result');
-    testCard.append(el('span', 'mini-result-label', '最近一次行为检查'));
+    testCard.append(el('span', 'mini-result-label', '最近一次镜像测试'));
     const row = el('div', 'mini-result-row');
     row.append(
-      el('span', 'mini-result-name', `LV.${me.latestTest.tier} ${me.latestTest.tierName}`),
-      el('span', 'mini-result-score', `${me.latestTest.score} 分`),
+      el('span', 'mini-result-name', me.latestTest.tierName || ''),
+      el('span', 'mini-result-score', `${fmtScore(me.latestTest.score)} 分`),
     );
     testCard.append(row);
     testCard.append(actionButton('查看或重新测试', 'btn-link', () => ctx.go('#/test')));
@@ -920,8 +1143,8 @@ async function renderMe(ctx) {
   const about = el('section', 'card about-card');
   about.append(
     el('h3', 'card-title', '关于这个站点'),
-    el('p', 'about-text', '「行为天平」记录每天的追星投入和自我照顾，用精力币观察时间与精力的流向。数据会同步到项目后台，仅用于本次项目的行为倾向分析，管理员可导出汇总数据。'),
-    el('p', 'about-version', '示教版 v0.1 · 题库与行为清单为占位内容，项目组定稿后替换'),
+    el('p', 'about-text', '「行为天平」记录每天的追星投入和自我照顾，并用「追星心理镜像测试」的十幕情景看见自己在追星里的样子。数据会同步到项目后台，仅用于本次项目的行为倾向分析，管理员可导出汇总数据。'),
+    el('p', 'about-version', '示教版 v0.2 · 镜像题库为 CTB 项目定稿版本，行为清单可继续替换'),
   );
   page.append(about);
   return page;
@@ -932,7 +1155,11 @@ async function renderAdmin(ctx) {
     ctx.go('#/record');
     return el('div', 'page');
   }
-  const [overview, usersData] = await Promise.all([api('/api/admin/overview'), api('/api/admin/users')]);
+  const [overview, usersData, testsData] = await Promise.all([
+    api('/api/admin/overview'),
+    api('/api/admin/users'),
+    api('/api/admin/tests'),
+  ]);
   const page = el('div', 'page page-admin');
 
   page.append(el('h1', 'page-title', '管理后台'), el('p', 'page-sub', `最后更新 ${fmtDateTime(overview.generatedAt)}`));
@@ -942,9 +1169,11 @@ async function renderAdmin(ctx) {
     ['用户数', String(overview.users.total)],
     ['游客账号', String(overview.users.guests)],
     ['行为记录', String(overview.records.total)],
-    ['近 24 小时记录', String(overview.records.today)],
+    ['镜像测试', String(overview.tests)],
+    ['平均镜像分', fmtScore(overview.avgTestScore)],
     ['近 24 小时活跃', String(overview.activeToday)],
     ['平均余额', String(overview.avgBalance)],
+    ['近 24 小时记录', String(overview.records.today)],
   ]) {
     const cell = el('div', 'stat-card');
     cell.append(el('span', 'stat-value', item[1]), el('span', 'stat-label', item[0]));
@@ -979,7 +1208,19 @@ async function renderAdmin(ctx) {
       userBtn.disabled = false;
     }
   });
-  exportRow.append(recBtn, userBtn);
+  const testBtn = actionButton('导出测试结果', 'btn btn-ghost');
+  testBtn.addEventListener('click', async () => {
+    testBtn.disabled = true;
+    try {
+      await downloadCsv('/api/admin/export?type=tests', 'behavior-tests.csv');
+      ctx.toast('测试结果已开始下载');
+    } catch (error) {
+      ctx.toast(errorText(error), 'error');
+    } finally {
+      testBtn.disabled = false;
+    }
+  });
+  exportRow.append(recBtn, userBtn, testBtn);
   exportCard.append(exportRow);
   page.append(exportCard);
 
@@ -989,7 +1230,7 @@ async function renderAdmin(ctx) {
   const table = el('table', 'admin-table');
   const thead = el('thead');
   const headRow = el('tr');
-  for (const label of ['用户', '类型', '记录', '余额', '最近记录', '']) headRow.append(el('th', null, label));
+  for (const label of ['用户', '类型', '记录', '测试', '余额', '最近记录', '']) headRow.append(el('th', null, label));
   thead.append(headRow);
   const tbody = el('tbody');
   for (const user of usersData.users) {
@@ -999,6 +1240,7 @@ async function renderAdmin(ctx) {
     row.append(userCell);
     row.append(el('td', null, user.role === 'admin' ? '管理员' : user.isGuest ? '游客' : '用户'));
     row.append(el('td', null, String(user.recordsCount)));
+    row.append(el('td', 'cell-num', String(user.testsCount ?? 0)));
     row.append(el('td', 'cell-num', String(user.balance)));
     row.append(el('td', null, user.lastRecordAt ? timeAgo(user.lastRecordAt) : '—'));
     const actionCell = el('td');
@@ -1011,13 +1253,41 @@ async function renderAdmin(ctx) {
   tableCard.append(wrap);
   page.append(tableCard);
 
+  const testsCard = el('section', 'card');
+  testsCard.append(el('h3', 'card-title', `镜像测试结果（${testsData.tests.length}）`), el('p', 'card-sub', '最近 300 条，按时间倒序。'));
+  if (testsData.tests.length) {
+    const testsWrap = el('div', 'table-wrap');
+    const testsTable = el('table', 'admin-table');
+    const testsHead = el('thead');
+    const testsHeadRow = el('tr');
+    for (const label of ['用户', '时间', '总分', '镜像层级']) testsHeadRow.append(el('th', null, label));
+    testsHead.append(testsHeadRow);
+    const testsBody = el('tbody');
+    for (const test of testsData.tests) {
+      const tr = el('tr');
+      const who = el('td');
+      who.append(el('span', 'cell-strong', test.user?.nickname || '匿名'), el('span', 'cell-sub', `@${test.user?.username || '—'}`));
+      tr.append(who);
+      tr.append(el('td', null, fmtDateTime(test.createdAt)));
+      tr.append(el('td', 'cell-num', fmtScore(test.score)));
+      tr.append(el('td', null, test.tierName));
+      testsBody.append(tr);
+    }
+    testsTable.append(testsHead, testsBody);
+    testsWrap.append(testsTable);
+    testsCard.append(testsWrap);
+  } else {
+    testsCard.append(el('p', 'empty-text', '还没有人做过镜像测试。'));
+  }
+  page.append(testsCard);
+
   const detail = el('section', 'card hidden');
   page.append(detail);
 
   async function showUserRecords(user) {
     detail.classList.remove('hidden');
     detail.textContent = '';
-    detail.append(el('h3', 'card-title', `${user.nickname} 的最近记录`));
+    detail.append(el('h3', 'card-title', `${user.nickname} 的最近数据`));
     let data;
     try {
       data = await api(`/api/admin/users/${user.id}/records`);
@@ -1025,30 +1295,55 @@ async function renderAdmin(ctx) {
       detail.append(el('p', 'empty-text', errorText(error)));
       return;
     }
-    if (!data.records.length) {
+
+    if (data.tests?.length) {
+      detail.append(el('h4', 'cell-strong', '镜像测试'));
+      const testWrap = el('div', 'table-wrap');
+      const testTable = el('table', 'admin-table');
+      const testHead = el('thead');
+      const testHeadRow = el('tr');
+      for (const label of ['时间', '总分', '镜像层级']) testHeadRow.append(el('th', null, label));
+      testHead.append(testHeadRow);
+      const testBody = el('tbody');
+      for (const test of data.tests) {
+        const tr = el('tr');
+        tr.append(el('td', null, fmtDateTime(test.createdAt)));
+        tr.append(el('td', 'cell-num', fmtScore(test.score)));
+        tr.append(el('td', null, test.tierName));
+        testBody.append(tr);
+      }
+      testTable.append(testHead, testBody);
+      testWrap.append(testTable);
+      detail.append(testWrap);
+    }
+
+    if (data.records.length) {
+      detail.append(el('h4', 'cell-strong', '行为记录'));
+      const innerWrap = el('div', 'table-wrap');
+      const innerTable = el('table', 'admin-table');
+      const innerHead = el('thead');
+      const headTr = el('tr');
+      for (const label of ['日期', '类型', '分类', '行为', '币值', '备注']) headTr.append(el('th', null, label));
+      innerHead.append(headTr);
+      const innerBody = el('tbody');
+      for (const record of data.records) {
+        const tr = el('tr');
+        tr.append(el('td', null, record.local_date));
+        tr.append(el('td', null, record.kind === 'fandom' ? '追星' : '自我'));
+        tr.append(el('td', null, record.category));
+        tr.append(el('td', null, record.behavior));
+        tr.append(el('td', `cell-num ${record.coins > 0 ? 'earn' : 'cost'}`, fmtSigned(record.coins)));
+        tr.append(el('td', null, record.note || '—'));
+        innerBody.append(tr);
+      }
+      innerTable.append(innerHead, innerBody);
+      innerWrap.append(innerTable);
+      detail.append(innerWrap);
+    }
+
+    if (!data.tests?.length && !data.records.length) {
       detail.append(el('p', 'empty-text', '还没有记录。'));
-      return;
     }
-    const innerWrap = el('div', 'table-wrap');
-    const innerTable = el('table', 'admin-table');
-    const innerHead = el('thead');
-    const headTr = el('tr');
-    for (const label of ['日期', '类型', '分类', '行为', '币值', '备注']) headTr.append(el('th', null, label));
-    innerHead.append(headTr);
-    const innerBody = el('tbody');
-    for (const record of data.records) {
-      const tr = el('tr');
-      tr.append(el('td', null, record.local_date));
-      tr.append(el('td', null, record.kind === 'fandom' ? '追星' : '自我'));
-      tr.append(el('td', null, record.category));
-      tr.append(el('td', null, record.behavior));
-      tr.append(el('td', `cell-num ${record.coins > 0 ? 'earn' : 'cost'}`, fmtSigned(record.coins)));
-      tr.append(el('td', null, record.note || '—'));
-      innerBody.append(tr);
-    }
-    innerTable.append(innerHead, innerBody);
-    innerWrap.append(innerTable);
-    detail.append(innerWrap);
     detail.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
@@ -1071,7 +1366,7 @@ const state = {
 const routes = [
   { id: 'login', hash: '#/login', title: '登录', public: true, view: renderLogin },
   { id: 'record', hash: '#/record', title: '行为记录', view: renderRecord },
-  { id: 'test', hash: '#/test', title: '行为检查', view: renderTest },
+  { id: 'test', hash: '#/test', title: '追星心理镜像', view: renderTest },
   { id: 'square', hash: '#/square', title: '社区广场', view: renderSquare },
   { id: 'me', hash: '#/me', title: '我的', view: renderMe },
   { id: 'admin', hash: '#/admin', title: '管理后台', view: renderAdmin },
@@ -1164,6 +1459,7 @@ async function render() {
   }
 
   document.title = `${route.title} · 行为天平`;
+  document.body.classList.toggle('theme-mirror', route.id === 'test');
   const token = ++renderToken;
   app.textContent = '';
   let main;
