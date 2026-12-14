@@ -101,18 +101,11 @@ const ICONS = {
   download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0 4.2-4.2M12 15l-4.2-4.2M4.5 20h15"/></svg>',
 };
 
-const SVG_PARSER = new DOMParser();
-
 function icon(name, className = 'icon') {
   const span = document.createElement('span');
   span.className = className;
   const markup = ICONS[name];
-  if (markup) {
-    const parsed = SVG_PARSER.parseFromString(markup, 'image/svg+xml');
-    if (parsed.documentElement && parsed.getElementsByTagName('parsererror').length === 0) {
-      span.append(document.importNode(parsed.documentElement, true));
-    }
-  }
+  if (markup) span.innerHTML = markup;
   span.setAttribute('aria-hidden', 'true');
   return span;
 }
@@ -1459,7 +1452,6 @@ async function render() {
   }
 
   document.title = `${route.title} · 行为天平`;
-  document.body.classList.toggle('theme-mirror', route.id === 'test');
   const token = ++renderToken;
   app.textContent = '';
   let main;
