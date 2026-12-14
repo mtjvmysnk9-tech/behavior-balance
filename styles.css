@@ -468,6 +468,34 @@ button { font-family: inherit; }
   .cat-row .btn { width: 100%; }
 }
 
+/* ---------- 自定义一笔 ---------- */
+.custom-card { padding: calc(16px * var(--site-space)); border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); }
+.custom-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.custom-preview {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--cost-soft);
+  border: 1px dashed color-mix(in srgb, var(--cost) 36%, transparent);
+}
+.custom-preview-label { font-size: 12.5px; color: var(--muted); flex: none; }
+.custom-preview-num { font-family: var(--font-display); font-size: 22px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.custom-preview-num.active { color: var(--cost); }
+.custom-preview-hint { font-size: 12px; color: var(--muted); margin-left: auto; text-align: right; }
+.custom-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.custom-rule { margin: 0; font-size: 12px; color: var(--muted); }
+.custom-actions .btn { white-space: nowrap; padding: 11px 18px; }
+
+@media (max-width: 480px) {
+  .custom-grid { grid-template-columns: 1fr; }
+  .custom-actions { grid-template-columns: 1fr; }
+  .custom-actions .btn { width: 100%; }
+  .custom-preview { flex-wrap: wrap; }
+  .custom-preview-hint { margin-left: 0; width: 100%; text-align: left; }
+}
+
 /* ---------- 记录列表 ---------- */
 .rec-list { display: flex; flex-direction: column; }
 .rec-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px dashed color-mix(in srgb, var(--border) 75%, transparent); }

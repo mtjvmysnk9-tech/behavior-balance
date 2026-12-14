@@ -223,8 +223,8 @@ function errorPanel(error, ctx) {
 }
 
 const MODE_META = {
-  fandom: { label: '追星行为', hint: '每一次投入都会消耗精力币' },
-  self: { label: '自我关注行为', hint: '每一次照顾自己都会赚取精力币' },
+  fandom: { label: '追星行为', hint: '每一次投入都会消耗星点' },
+  self: { label: '自我关注行为', hint: '每一次照顾自己都会赚取星点' },
 };
 
 const POST_TYPE_LABEL = { card: '镜像', balance: '余额', mood: '心情' };
@@ -295,7 +295,7 @@ function renderLogin(ctx) {
       ctx.state.user = data.user;
       try { await ctx.refreshMe(); } catch { /* 后续页面会再次读取 */ }
       ctx.toast(successMessage);
-      ctx.go('#/record');
+      ctx.go('#/test');
     } catch (error) {
       formError.textContent = errorText(error);
     } finally {
@@ -333,13 +333,13 @@ async function renderRecord(ctx) {
   const panels = el('div', 'panels');
   const todayCard = el('section', 'card');
   const chartCard = el('section', 'card');
-  const footnote = el('p', 'page-footnote', `余额 = 初始 ${content.coinsStart} + 自我关注收益 − 追星消耗；余额允许为负，方便如实记录。`);
+  const footnote = el('p', 'page-footnote', `星点余额 = 初始 ${content.coinsStart} + 自我关注收益 − 追星消耗；余额允许为负，方便如实记录。`);
   page.append(hero.el, modeSeg, panels, todayCard, chartCard, footnote);
 
   function buildBalanceHero() {
     const card = el('section', 'balance-card');
     const labelRow = el('div', 'balance-row');
-    labelRow.append(el('span', 'balance-label', '精力币余额'), el('span', 'balance-chip', `初始 ${content.coinsStart}`));
+    labelRow.append(el('span', 'balance-label', '星点余额'), el('span', 'balance-chip', `初始 ${content.coinsStart}`));
     const value = el('div', 'balance-value', '—');
     const meta = el('div', 'balance-meta');
     const earned = el('span', 'balance-stat earn', '已赚 +0');
@@ -383,6 +383,7 @@ async function renderRecord(ctx) {
     const behavior = content.behaviors[mode];
     panels.append(el('p', 'mode-hint', behavior.hint || MODE_META[mode].hint));
     for (const category of behavior.categories) panels.append(buildCategoryCard(category));
+    if (mode === 'fandom') panels.append(buildCustomCard());
   }
 
   function buildCategoryCard(category) {
@@ -423,7 +424,7 @@ async function renderRecord(ctx) {
         body: { id: crypto.randomUUID(), behaviorId: item.id, note: noteInput.value, localDate: todayLocal() },
       });
       noteInput.value = '';
-      ctx.toast(`已记录「${item.name}」${fmtSigned(item.coins)} 精力币`);
+      ctx.toast(`已记录「${item.name}」${fmtSigned(item.coins)} 星点`);
       data = await api('/api/records');
       paintBalance();
       paintToday();
@@ -433,6 +434,108 @@ async function renderRecord(ctx) {
     } finally {
       button.disabled = false;
     }
+  }
+
+  const customRules = content.customRules || { pointsPerHour: 10, yuanPerPoint: 100 };
+
+  function buildCustomCard() {
+    const card = el('section', 'card custom-card');
+    const head = el('div', 'card-head');
+    head.append(el('h3', 'category-title', '自定义一笔'), el('span', 'card-sub', '按耗时与花费自动折算星点'));
+    card.append(head);
+    const form = el('div', 'cat-form');
+
+    const titleInput = textInput('text', '比如：买了同款物料 / 刷物料');
+    titleInput.maxLength = 40;
+    const hoursInput = textInput('number', '0');
+    hoursInput.min = '0';
+    hoursInput.max = '24';
+    hoursInput.step = '0.5';
+    hoursInput.inputMode = 'decimal';
+    const moneyInput = textInput('number', '0');
+    moneyInput.min = '0';
+    moneyInput.max = '100000';
+    moneyInput.step = '1';
+    moneyInput.inputMode = 'numeric';
+    const note = textInput('text', '备注（可选）');
+    note.maxLength = 60;
+
+    const grid = el('div', 'custom-grid');
+    grid.append(field('耗时（小时）', hoursInput), field('花费（元）', moneyInput));
+
+    const preview = el('div', 'custom-preview');
+    const previewValue = el('span', 'custom-preview-num', '—');
+    const previewHint = el('span', 'custom-preview-hint', '填入耗时或花费，自动折算星点');
+    preview.append(el('span', 'custom-preview-label', '预计消耗'), previewValue, previewHint);
+
+    const rule = el('p', 'custom-rule', `每 1 小时 ≈ ${customRules.pointsPerHour} 星点 · 每 ${customRules.yuanPerPoint} 元 ≈ 1 星点`);
+    const submit = el('button', 'btn btn-cost', '记一笔');
+    submit.type = 'button';
+
+    const actions = el('div', 'custom-actions');
+    actions.append(rule, submit);
+    form.append(field('做了什么', titleInput), grid, field('备注（可选）', note), preview, actions);
+    card.append(form);
+
+    function readValue() {
+      const hours = Math.min(Math.max(Number(hoursInput.value) || 0, 0), 24);
+      const money = Math.min(Math.max(Number(moneyInput.value) || 0, 0), 100000);
+      return { hours, money };
+    }
+
+    function paintPreview() {
+      const { hours, money } = readValue();
+      if (!hours && !money) {
+        previewValue.textContent = '—';
+        previewValue.classList.remove('active');
+        previewHint.textContent = '填入耗时或花费，自动折算星点';
+        return;
+      }
+      const coins = Math.max(1, Math.round(hours * customRules.pointsPerHour + money / customRules.yuanPerPoint));
+      previewValue.textContent = fmtSigned(-coins);
+      previewValue.classList.add('active');
+      previewHint.textContent = [hours ? `${hours} 小时` : '', money ? `${money} 元` : ''].filter(Boolean).join(' · ');
+    }
+    hoursInput.addEventListener('input', paintPreview);
+    moneyInput.addEventListener('input', paintPreview);
+
+    async function submitCustom() {
+      const title = titleInput.value.trim();
+      if (!title) {
+        ctx.toast('先写一句你做了什么', 'error');
+        titleInput.focus();
+        return;
+      }
+      const { hours, money } = readValue();
+      if (!hours && !money) {
+        ctx.toast('补上耗时或花费，星点才能折算', 'error');
+        hoursInput.focus();
+        return;
+      }
+      submit.disabled = true;
+      try {
+        const result = await api('/api/records', {
+          method: 'POST',
+          body: { id: crypto.randomUUID(), behaviorId: 'custom', title, hours, money, note: note.value, localDate: todayLocal() },
+        });
+        titleInput.value = '';
+        hoursInput.value = '';
+        moneyInput.value = '';
+        note.value = '';
+        paintPreview();
+        ctx.toast(`已记录「${title}」${fmtSigned(result?.record?.coins ?? 0)} 星点`);
+        data = await api('/api/records');
+        paintBalance();
+        paintToday();
+        paintChart();
+      } catch (error) {
+        ctx.toast(errorText(error), 'error');
+      } finally {
+        submit.disabled = false;
+      }
+    }
+    submit.addEventListener('click', () => void submitCustom());
+    return card;
   }
 
   function paintToday() {
@@ -463,7 +566,7 @@ async function renderRecord(ctx) {
   function paintChart() {
     chartCard.textContent = '';
     const head = el('div', 'card-head');
-    head.append(el('h3', 'card-title', '近 14 天净收支'), el('span', 'card-sub', '每根柱子是一天的精力币变化'));
+    head.append(el('h3', 'card-title', '近 14 天净收支'), el('span', 'card-sub', '每根柱子是一天的星点变化'));
     chartCard.append(head);
 
     const days = [];
@@ -479,7 +582,7 @@ async function renderRecord(ctx) {
       const column = el('div', 'chart-col');
       const bar = el('div', `chart-bar${day.value < 0 ? ' neg' : ''}`);
       bar.style.height = `${Math.max(4, Math.round((Math.abs(day.value) / maxAbs) * 62))}px`;
-      bar.title = `${day.label}：${fmtSigned(day.value)} 精力币`;
+      bar.title = `${day.label}：${fmtSigned(day.value)} 星点`;
       column.append(bar, el('span', 'chart-label', day.label));
       chart.append(column);
     }
@@ -1001,7 +1104,7 @@ async function renderSquare(ctx) {
       if (post.payload.tagline) body.append(el('p', 'post-text', post.payload.tagline));
     } else if (post.type === 'balance') {
       const wrap = el('div', 'share-balance');
-      wrap.append(el('span', 'sb-value', String(post.payload.balance ?? 0)), el('span', 'sb-label', '精力币余额'));
+      wrap.append(el('span', 'sb-value', String(post.payload.balance ?? 0)), el('span', 'sb-label', '星点余额'));
       body.append(wrap);
       body.append(el('p', 'post-text', `已赚 +${post.payload.earned ?? 0} · 已花 ${post.payload.spent ?? 0} · 共 ${post.payload.recordsCount ?? 0} 笔`));
     } else if (post.type === 'mood') {
@@ -1059,7 +1162,7 @@ async function renderMe(ctx) {
 
   const stats = el('div', 'profile-stats');
   for (const item of [
-    ['精力币余额', String(me.balance)],
+    ['星点余额', String(me.balance)],
     ['记录笔数', String(me.recordsCount)],
     ['镜像测试', `${me.testsCount} 次`],
   ]) {
@@ -1316,7 +1419,7 @@ async function renderAdmin(ctx) {
       const innerTable = el('table', 'admin-table');
       const innerHead = el('thead');
       const headTr = el('tr');
-      for (const label of ['日期', '类型', '分类', '行为', '币值', '备注']) headTr.append(el('th', null, label));
+      for (const label of ['日期', '类型', '分类', '行为', '星点', '备注']) headTr.append(el('th', null, label));
       innerHead.append(headTr);
       const innerBody = el('tbody');
       for (const record of data.records) {
@@ -1358,8 +1461,8 @@ const state = {
 
 const routes = [
   { id: 'login', hash: '#/login', title: '登录', public: true, view: renderLogin },
-  { id: 'record', hash: '#/record', title: '行为记录', view: renderRecord },
   { id: 'test', hash: '#/test', title: '追星心理镜像', view: renderTest },
+  { id: 'record', hash: '#/record', title: '行为记录', view: renderRecord },
   { id: 'square', hash: '#/square', title: '社区广场', view: renderSquare },
   { id: 'me', hash: '#/me', title: '我的', view: renderMe },
   { id: 'admin', hash: '#/admin', title: '管理后台', view: renderAdmin },
@@ -1393,7 +1496,7 @@ function renderShell(route) {
 
   const header = el('header', 'topbar');
   const brand = el('a', 'topbar-brand');
-  brand.href = '#/record';
+  brand.href = '#/test';
   const mark = el('span', 'brand-mark small');
   mark.append(icon('scale', 'icon icon-brand'));
   brand.append(mark, el('span', 'topbar-title', '行为天平'));
@@ -1411,8 +1514,8 @@ function renderShell(route) {
   const nav = el('nav', 'tabbar');
   const inner = el('div', 'tabbar-inner');
   const items = [
-    { id: 'record', hash: '#/record', label: '记录', icon: 'book' },
     { id: 'test', hash: '#/test', label: '检查', icon: 'compass' },
+    { id: 'record', hash: '#/record', label: '记录', icon: 'book' },
     { id: 'square', hash: '#/square', label: '广场', icon: 'chat' },
     { id: 'me', hash: '#/me', label: '我的', icon: 'user' },
   ];
@@ -1435,7 +1538,7 @@ async function render() {
   const hash = location.hash || '#/login';
   const route = routes.find((entry) => entry.hash === hash);
   if (!route) {
-    location.hash = state.user ? '#/record' : '#/login';
+    location.hash = state.user ? '#/test' : '#/login';
     return;
   }
   if (!route.public && !state.user) {
@@ -1443,7 +1546,7 @@ async function render() {
     return;
   }
   if (route.public && state.user) {
-    location.hash = '#/record';
+    location.hash = '#/test';
     return;
   }
   if (route.id === 'admin' && state.user?.role !== 'admin') {
@@ -1507,7 +1610,7 @@ async function boot() {
     state.user = null;
   }
   state.ready = true;
-  if (!location.hash) location.hash = state.user ? '#/record' : '#/login';
+  if (!location.hash) location.hash = state.user ? '#/test' : '#/login';
   render();
 }
 
