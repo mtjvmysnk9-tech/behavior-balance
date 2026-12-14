@@ -127,14 +127,20 @@ function actionButton(label, className, onClick) {
 
 function avatarNode(name, avatar, className = 'avatar') {
   const node = el('div', className);
+  const letter = (name || '?').slice(0, 1);
   if (typeof avatar === 'string' && avatar.startsWith('data:image/')) {
     const img = document.createElement('img');
     img.src = avatar;
     img.alt = '';
+    img.addEventListener('error', () => {
+      img.remove();
+      node.classList.remove('has-img');
+      node.textContent = letter;
+    });
     node.classList.add('has-img');
     node.append(img);
   } else {
-    node.textContent = (name || '?').slice(0, 1);
+    node.textContent = letter;
   }
   return node;
 }
