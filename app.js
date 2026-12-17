@@ -246,8 +246,8 @@ function errorPanel(error, ctx) {
 }
 
 const MODE_META = {
-  fandom: { label: '追星行为', hint: '每一次投入都会消耗星币' },
-  self: { label: '自我关注行为', hint: '每一次照顾自己都会赚取星币' },
+  fandom: { label: '追星行为', hint: '自己输入时长或花费，自动折算成星币扣除' },
+  self: { label: '自我关注行为', hint: '自己输入时长或花费，自动折算成星币赚取' },
 };
 
 const POST_TYPE_LABEL = { card: '镜像', balance: '余额', mood: '心情', text: '动态' };
@@ -365,7 +365,7 @@ async function renderRecord(ctx) {
   const panels = el('div', 'panels');
   const todayCard = el('section', 'card');
   const chartCard = el('section', 'card');
-  const footnote = el('p', 'page-footnote', `星币预算 = 本月计划时间 × ${customRules.pointsPerHour} + 本月计划金额 ÷ ${customRules.yuanPerPoint}；追星消耗达到预算 ${warnPercent}% 后按 ×${fmtNum(tierRules.warningMultiplier)} 扣，用完预算后按 ×${fmtNum(tierRules.overMultiplier)} 扣；自我关注行为稳定赚取星币，不受阶梯影响。`);
+  const footnote = el('p', 'page-footnote', `星币预算 = 本月计划时间 × ${customRules.pointsPerHour} + 本月计划金额 ÷ ${customRules.yuanPerPoint}；每笔记录都按你填写的时长与花费折算：每小时 ${customRules.pointsPerHour} 星币、每 ${customRules.yuanPerPoint} 元 1 星币；追星消耗达到预算 ${warnPercent}% 后按 ×${fmtNum(tierRules.warningMultiplier)} 扣，用完预算后按 ×${fmtNum(tierRules.overMultiplier)} 扣；自我关注行为稳定赚取星币，不受阶梯影响。`);
   page.append(planCard, hero.el, modeSeg, panels, todayCard, chartCard, footnote);
 
   function tierLevel() {
@@ -641,92 +641,77 @@ async function renderRecord(ctx) {
     const body = el('div', 'category-body');
     const chips = el('div', `option-grid${isSelf ? ' earn' : ''}`);
 
-    const note = textInput('text', '备注（可选）');
-    note.maxLength = 60;
-    note.classList.add('cat-note');
-    const submit = el('button', `btn ${isSelf ? 'btn-earn' : 'btn-cost'} cat-submit`, '记一笔');
-    submit.type = 'button';
-    const mainForm = el('div', 'option-form hidden');
-    const mainRow = el('div', 'cat-row');
-    mainRow.append(note, submit);
-    mainForm.append(mainRow);
-
-    const otherForm = buildOtherForm(category);
-    otherForm.classList.add('hidden');
-
-    let picked = null;
-    function pick(chip, item, target) {
+    let form = null;
+    function pick(chip, item) {
+      if (chip.classList.contains('active')) return;
       for (const node of chips.querySelectorAll('.option-chip')) node.classList.toggle('active', node === chip);
-      picked = item;
-      mainForm.classList.toggle('hidden', target !== 'main');
-      otherForm.classList.toggle('hidden', target !== 'other');
+      if (form) form.remove();
+      form = buildAmountForm(category, item);
+      body.append(form);
     }
 
     for (const item of category.items) {
-      const shown = isSelf ? item.coins : -Math.max(1, Math.round(Math.abs(item.coins) * tierMultiplier()));
       const chip = el('button', 'option-chip');
       chip.type = 'button';
       chip.dataset.item = item.id;
-      chip.append(el('span', 'option-name', item.name), el('span', 'option-cost', fmtSigned(shown)));
-      chip.addEventListener('click', () => pick(chip, item, 'main'));
+      chip.append(el('span', 'option-name', item.name));
+      chip.addEventListener('click', () => pick(chip, item));
       chips.append(chip);
     }
     const otherChip = el('button', 'option-chip option-other', '其他（自己写）');
     otherChip.type = 'button';
     otherChip.dataset.item = '__other__';
-    otherChip.addEventListener('click', () => pick(otherChip, null, 'other'));
+    otherChip.addEventListener('click', () => pick(otherChip, null));
     chips.append(otherChip);
 
-    submit.addEventListener('click', () => {
-      if (picked && !submit.disabled) void addRecord(picked, note, submit);
-    });
-
-    body.append(chips, mainForm, otherForm);
+    body.append(chips);
     card.append(body);
     return card;
   }
 
-  function buildOtherForm(category) {
+  // 预设项与「其他」共用一张输入表：自己填时长 / 花费，实时折算星币。
+  function buildAmountForm(category, item) {
     const isSelf = mode === 'self';
-    const form = el('div', 'option-form other-form');
+    const isOther = !item;
+    const prefix = isOther ? 'other' : 'preset';
+    const form = el('div', `option-form ${prefix}-form`);
 
-    const titleInput = textInput('text', isSelf ? '比如：散步 / 练琴 / 和朋友吃饭' : '比如：买了演唱会周边');
-    titleInput.maxLength = 40;
-    titleInput.classList.add('other-title');
+    let titleInput = null;
+    if (isOther) {
+      titleInput = textInput('text', isSelf ? '比如：买了一件新衣服 / 给自己报了一门课' : '比如：买了演唱会周边');
+      titleInput.maxLength = 40;
+      titleInput.classList.add('other-title');
+      form.append(field('做了什么', titleInput));
+    }
+
     const hoursInput = textInput('number', '0');
     hoursInput.min = '0';
     hoursInput.max = '24';
     hoursInput.step = '0.5';
     hoursInput.inputMode = 'decimal';
-    hoursInput.classList.add('other-hours');
+    hoursInput.classList.add(`${prefix}-hours`);
+    const moneyInput = textInput('number', '0');
+    moneyInput.min = '0';
+    moneyInput.max = '100000';
+    moneyInput.step = '1';
+    moneyInput.inputMode = 'numeric';
+    moneyInput.classList.add(`${prefix}-money`);
+    const grid = el('div', 'custom-grid');
+    grid.append(field(isSelf ? '时长（小时）' : '耗时（小时）', hoursInput), field('花费（元）', moneyInput));
+    form.append(grid);
+
     const note = textInput('text', '备注（可选）');
     note.maxLength = 60;
-    note.classList.add('other-note');
-
-    form.append(field('做了什么', titleInput));
-    let moneyInput = null;
-    if (isSelf) {
-      form.append(field('时长（小时）', hoursInput));
-    } else {
-      moneyInput = textInput('number', '0');
-      moneyInput.min = '0';
-      moneyInput.max = '100000';
-      moneyInput.step = '1';
-      moneyInput.inputMode = 'numeric';
-      moneyInput.classList.add('other-money');
-      const grid = el('div', 'custom-grid');
-      grid.append(field('耗时（小时）', hoursInput), field('花费（元）', moneyInput));
-      form.append(grid);
-    }
+    note.classList.add(`${prefix}-note`);
     form.append(field('备注（可选）', note));
 
     const preview = el('div', `custom-preview${isSelf ? ' earn' : ''}`);
     const previewValue = el('span', 'custom-preview-num', '—');
-    const previewHint = el('span', 'custom-preview-hint', isSelf ? '填入时长，自动折算星币' : '填入耗时或花费，自动折算星币');
+    const previewHint = el('span', 'custom-preview-hint', isSelf ? '填入时长或花费，自动折算星币' : '填入耗时或花费，自动折算星币');
     preview.append(el('span', 'custom-preview-label', isSelf ? '预计获得' : '预计消耗'), previewValue, previewHint);
 
     const rule = el('p', 'custom-rule', '');
-    const submit = el('button', `btn ${isSelf ? 'btn-earn' : 'btn-cost'} other-submit`, '记一笔');
+    const submit = el('button', `btn ${isSelf ? 'btn-earn' : 'btn-cost'} ${prefix}-submit`, '记一笔');
     submit.type = 'button';
     const actions = el('div', 'custom-actions');
     actions.append(rule, submit);
@@ -734,13 +719,13 @@ async function renderRecord(ctx) {
 
     function readValue() {
       const hours = Math.min(Math.max(Number(hoursInput.value) || 0, 0), 24);
-      const money = moneyInput ? Math.min(Math.max(Number(moneyInput.value) || 0, 0), 100000) : 0;
+      const money = Math.min(Math.max(Number(moneyInput.value) || 0, 0), 100000);
       return { hours, money };
     }
 
     function paintRule() {
       if (isSelf) {
-        rule.textContent = `每 1 小时 = ${customRules.selfPointsPerHour} 星币 · 自我关注稳定到账，不受阶梯影响`;
+        rule.textContent = `每 1 小时 = ${customRules.selfPointsPerHour} 星币 · 每 ${customRules.yuanPerPoint} 元 = 1 星币 · 自我关注稳定到账，不受阶梯影响`;
         return;
       }
       const multiplier = tierMultiplier();
@@ -754,43 +739,46 @@ async function renderRecord(ctx) {
       if (!hours && !money) {
         previewValue.textContent = '—';
         previewValue.classList.remove('active');
-        previewHint.textContent = isSelf ? '填入时长，自动折算星币' : '填入耗时或花费，自动折算星币';
+        previewHint.textContent = isSelf ? '填入时长或花费，自动折算星币' : '填入耗时或花费，自动折算星币';
         paintRule();
         return;
       }
+      const parts = [hours ? `${hours} 小时` : '', money ? `${money} 元` : ''];
       if (isSelf) {
-        const coins = Math.max(1, Math.round(hours * customRules.selfPointsPerHour));
+        const coins = Math.max(1, Math.round(hours * customRules.selfPointsPerHour + money / customRules.yuanPerPoint));
         previewValue.textContent = fmtSigned(coins);
         previewValue.classList.add('active');
-        previewHint.textContent = `${hours} 小时`;
+        previewHint.textContent = parts.filter(Boolean).join(' · ');
       } else {
         const multiplier = tierMultiplier();
         const base = hours * customRules.pointsPerHour + money / customRules.yuanPerPoint;
         const coins = Math.max(1, Math.round(base * multiplier));
         previewValue.textContent = fmtSigned(-coins);
         previewValue.classList.add('active');
-        const parts = [hours ? `${hours} 小时` : '', money ? `${money} 元` : ''];
         if (multiplier > 1) parts.push(`阶梯 ×${fmtNum(multiplier)}`);
         previewHint.textContent = parts.filter(Boolean).join(' · ');
       }
       paintRule();
     }
     hoursInput.addEventListener('input', paintPreview);
-    if (moneyInput) moneyInput.addEventListener('input', paintPreview);
+    moneyInput.addEventListener('input', paintPreview);
     paintPreview();
 
     let busy = false;
-    async function submitOther() {
+    async function submitAmount() {
       if (busy) return;
-      const title = titleInput.value.trim();
-      if (!title) {
-        ctx.toast('先写一句你做了什么', 'error');
-        titleInput.focus();
-        return;
+      let title = item ? item.name : '';
+      if (isOther) {
+        title = titleInput.value.trim();
+        if (!title) {
+          ctx.toast('先写一句你做了什么', 'error');
+          titleInput.focus();
+          return;
+        }
       }
       const { hours, money } = readValue();
       if (!hours && !money) {
-        ctx.toast(isSelf ? '补上时长，星币才能折算' : '补上耗时或花费，星币才能折算', 'error');
+        ctx.toast(isSelf ? '补上时长或花费，星币才能折算' : '补上耗时或花费，星币才能折算', 'error');
         hoursInput.focus();
         return;
       }
@@ -798,16 +786,22 @@ async function renderRecord(ctx) {
       submit.disabled = true;
       const beforeLevel = tierLevel();
       try {
-        const payload = isSelf
-          ? { id: crypto.randomUUID(), behaviorId: 'custom-self', title, hours, note: note.value, localDate: todayLocal() }
-          : {
-            id: crypto.randomUUID(), behaviorId: 'custom', title, hours, money, note: note.value,
-            categoryKey: category.id.replace('fandom-', ''), localDate: todayLocal(),
-          };
+        const payload = {
+          id: crypto.randomUUID(),
+          behaviorId: isOther ? (isSelf ? 'custom-self' : 'custom') : item.id,
+          hours,
+          money,
+          note: note.value,
+          localDate: todayLocal(),
+        };
+        if (isOther) {
+          payload.title = title;
+          payload.categoryKey = isSelf ? category.id : category.id.replace('fandom-', '');
+        }
         const result = await api('/api/records', { method: 'POST', body: payload });
-        titleInput.value = '';
+        if (titleInput) titleInput.value = '';
         hoursInput.value = '';
-        if (moneyInput) moneyInput.value = '';
+        moneyInput.value = '';
         note.value = '';
         data = await api('/api/records');
         refreshAfterChange();
@@ -823,30 +817,8 @@ async function renderRecord(ctx) {
         submit.disabled = false;
       }
     }
-    submit.addEventListener('click', () => void submitOther());
+    submit.addEventListener('click', () => void submitAmount());
     return form;
-  }
-
-  async function addRecord(item, noteInput, button) {
-    button.disabled = true;
-    try {
-      const beforeLevel = tierLevel();
-      const result = await api('/api/records', {
-        method: 'POST',
-        body: { id: crypto.randomUUID(), behaviorId: item.id, note: noteInput.value, localDate: todayLocal() },
-      });
-      noteInput.value = '';
-      data = await api('/api/records');
-      refreshAfterChange();
-      let message = `已记录「${item.name}」${fmtSigned(result?.record?.coins ?? item.coins)} 星币`;
-      if (tierLevel() > beforeLevel) message += ` · 已进入 ×${fmtNum(tierMultiplier())} 阶梯`;
-      ctx.toast(message);
-    } catch (error) {
-      await handlePlanExpired(error).catch(() => {});
-      ctx.toast(errorText(error), 'error');
-    } finally {
-      button.disabled = false;
-    }
   }
 
   function buildCustomCard() {
@@ -968,52 +940,63 @@ async function renderRecord(ctx) {
   function buildCustomSelfCard() {
     const card = el('section', 'card custom-card custom-self-card');
     const head = el('div', 'card-head');
-    head.append(el('h3', 'category-title', '自定义一笔'), el('span', 'card-sub', '按照顾自己的时间折算星币'));
+    head.append(el('h3', 'category-title', '自定义一笔'), el('span', 'card-sub', '按自己的时长与花费折算星币'));
     card.append(head);
     const form = el('div', 'cat-form');
 
-    const titleInput = textInput('text', '比如：散步 / 练琴 / 和朋友吃饭');
+    const titleInput = textInput('text', '比如：买了一件新衣服 / 早睡了一小时');
     titleInput.maxLength = 40;
     const hoursInput = textInput('number', '0');
     hoursInput.min = '0';
     hoursInput.max = '24';
     hoursInput.step = '0.5';
     hoursInput.inputMode = 'decimal';
+    const moneyInput = textInput('number', '0');
+    moneyInput.min = '0';
+    moneyInput.max = '100000';
+    moneyInput.step = '1';
+    moneyInput.inputMode = 'numeric';
     const note = textInput('text', '备注（可选）');
     note.maxLength = 60;
 
+    const grid = el('div', 'custom-grid');
+    grid.append(field('时长（小时）', hoursInput), field('花费（元）', moneyInput));
+
     const preview = el('div', 'custom-preview earn');
     const previewValue = el('span', 'custom-preview-num', '—');
-    const previewHint = el('span', 'custom-preview-hint', '填入时长，自动折算星币');
+    const previewHint = el('span', 'custom-preview-hint', '填入时长或花费，自动折算星币');
     preview.append(el('span', 'custom-preview-label', '预计获得'), previewValue, previewHint);
 
-    const rule = el('p', 'custom-rule', `每 1 小时 = ${customRules.selfPointsPerHour} 星币 · 自我关注稳定到账，不受阶梯影响`);
+    const rule = el('p', 'custom-rule', `每 1 小时 = ${customRules.selfPointsPerHour} 星币 · 每 ${customRules.yuanPerPoint} 元 = 1 星币 · 自我关注稳定到账，不受阶梯影响`);
     const submit = el('button', 'btn btn-earn', '记一笔');
     submit.type = 'button';
 
     const actions = el('div', 'custom-actions');
     actions.append(rule, submit);
-    form.append(field('做了什么', titleInput), field('时长（小时）', hoursInput), field('备注（可选）', note), preview, actions);
+    form.append(field('做了什么', titleInput), grid, field('备注（可选）', note), preview, actions);
     card.append(form);
 
-    function readHours() {
-      return Math.min(Math.max(Number(hoursInput.value) || 0, 0), 24);
+    function readValue() {
+      const hours = Math.min(Math.max(Number(hoursInput.value) || 0, 0), 24);
+      const money = Math.min(Math.max(Number(moneyInput.value) || 0, 0), 100000);
+      return { hours, money };
     }
 
     function paintPreview() {
-      const hours = readHours();
-      if (!hours) {
+      const { hours, money } = readValue();
+      if (!hours && !money) {
         previewValue.textContent = '—';
         previewValue.classList.remove('active');
-        previewHint.textContent = '填入时长，自动折算星币';
+        previewHint.textContent = '填入时长或花费，自动折算星币';
         return;
       }
-      const coins = Math.max(1, Math.round(hours * customRules.selfPointsPerHour));
+      const coins = Math.max(1, Math.round(hours * customRules.selfPointsPerHour + money / customRules.yuanPerPoint));
       previewValue.textContent = fmtSigned(coins);
       previewValue.classList.add('active');
-      previewHint.textContent = `${hours} 小时`;
+      previewHint.textContent = [hours ? `${hours} 小时` : '', money ? `${money} 元` : ''].filter(Boolean).join(' · ');
     }
     hoursInput.addEventListener('input', paintPreview);
+    moneyInput.addEventListener('input', paintPreview);
 
     async function submitSelf() {
       const title = titleInput.value.trim();
@@ -1022,9 +1005,9 @@ async function renderRecord(ctx) {
         titleInput.focus();
         return;
       }
-      const hours = readHours();
-      if (!hours) {
-        ctx.toast('补上时长，星币才能折算', 'error');
+      const { hours, money } = readValue();
+      if (!hours && !money) {
+        ctx.toast('补上时长或花费，星币才能折算', 'error');
         hoursInput.focus();
         return;
       }
@@ -1032,10 +1015,11 @@ async function renderRecord(ctx) {
       try {
         const result = await api('/api/records', {
           method: 'POST',
-          body: { id: crypto.randomUUID(), behaviorId: 'custom-self', title, hours, note: note.value, localDate: todayLocal() },
+          body: { id: crypto.randomUUID(), behaviorId: 'custom-self', title, hours, money, note: note.value, localDate: todayLocal() },
         });
         titleInput.value = '';
         hoursInput.value = '';
+        moneyInput.value = '';
         note.value = '';
         data = await api('/api/records');
         refreshAfterChange();
