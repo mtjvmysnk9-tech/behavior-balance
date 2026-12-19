@@ -259,7 +259,7 @@ function renderLogin(ctx) {
   const brand = el('div', 'auth-brand');
   const mark = el('div', 'brand-mark big');
   mark.append(icon('coin', 'icon icon-brand'));
-  brand.append(mark, el('h1', 'auth-title', '追星行为银行'), el('p', 'auth-sub', '把追星的投入和照顾自己的回响，记在同一个天平上。'));
+  brand.append(mark, el('h1', 'auth-title', '行为银行'), el('p', 'auth-sub', '把追星的投入和照顾自己的回响，记在同一个天平上。'));
   card.append(brand);
 
   const tabs = el('div', 'seg auth-tabs');
@@ -1942,7 +1942,7 @@ async function renderMe(ctx) {
   const about = el('section', 'card about-card');
   about.append(
     el('h3', 'card-title', '关于这个站点'),
-    el('p', 'about-text', '「追星行为银行」记录每天的追星投入和自我照顾，并用「追星心理镜像测试」的十幕情景看见自己在追星里的样子。数据会同步到项目后台，仅用于本次项目的行为倾向分析，管理员可导出汇总数据。'),
+    el('p', 'about-text', '「行为银行」记录每天的追星投入和自我照顾，并用「追星心理镜像测试」的十幕情景看见自己在追星里的样子。数据会同步到项目后台，仅用于本次项目的行为倾向分析，管理员可导出汇总数据。'),
   );
   page.append(about);
   return page;
@@ -2201,7 +2201,7 @@ function renderShell(route) {
   brand.href = '#/test';
   const mark = el('span', 'brand-mark small');
   mark.append(icon('coin', 'icon icon-brand'));
-  brand.append(mark, el('span', 'topbar-title', '追星行为银行'));
+  brand.append(mark, el('span', 'topbar-title', '行为银行'));
 
   const chip = el('a', 'user-chip');
   chip.href = '#/me';
@@ -2256,7 +2256,7 @@ async function render() {
     return;
   }
 
-  document.title = `${route.title} · 追星行为银行`;
+  document.title = `${route.title} · 行为银行`;
   const token = ++renderToken;
   app.textContent = '';
   let main;
