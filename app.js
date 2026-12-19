@@ -290,7 +290,6 @@ function renderLogin(ctx) {
   card.append(guest);
 
   card.append(el('p', 'auth-note', '管理员使用管理账号登录；游客记录同样保存，可用于项目分析。'));
-  card.append(el('p', 'auth-version', '示教版 v0.2 · 追星心理镜像为 CTB 项目定稿题库'));
   page.append(card);
 
   let mode = 'login';
