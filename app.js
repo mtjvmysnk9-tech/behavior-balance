@@ -91,7 +91,7 @@ async function downloadCsv(path, filename) {
 }
 
 const ICONS = {
-  scale: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M8 21h8M5 7h14"/><path d="M5 7 2.5 13a3.2 3.2 0 0 0 6 0L6 7"/><path d="M19 7l2.5 6a3.2 3.2 0 0 1-6 0L18 7"/><circle cx="12" cy="4.4" r="1.1"/></svg>',
+  coin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="M8.7 7.4 12 11.9l3.3-4.5M12 11.9v5.2M8.9 12.6h6.2M8.9 15.4h6.2"/></svg>',
   book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.2A2.2 2.2 0 0 1 6.2 4H20v15.4H6.2A2.2 2.2 0 0 0 4 21.6z"/><path d="M4 17.4A2.2 2.2 0 0 1 6.2 15H20"/><path d="M8 8h8M8 11h5"/></svg>',
   compass: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m8.6 12.2 2.2 2.3 4.7-5"/></svg>',
   chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.6a8.3 8.3 0 0 1-8.8 8.3 8.8 8.8 0 0 1-3.3-.6L4 21l1.8-4.3A8.2 8.2 0 0 1 3.6 11.6 8.3 8.3 0 0 1 12 3.3a8.3 8.3 0 0 1 9 8.3z"/><path d="M8.4 11.6h.01M12 11.6h.01M15.6 11.6h.01"/></svg>',
@@ -246,8 +246,8 @@ function errorPanel(error, ctx) {
 }
 
 const MODE_META = {
-  fandom: { label: '追星行为', hint: '自己输入时长或花费，自动折算成星币扣除' },
-  self: { label: '自我关注行为', hint: '自己输入时长或花费，自动折算成星币赚取' },
+  fandom: { label: '追星行为', hint: '消费行为只填金额，其余只填时长，自动折算成星币扣除' },
+  self: { label: '自我关注行为', hint: '个人消费只填金额，其余只填时长，自动折算成星币赚取' },
 };
 
 const POST_TYPE_LABEL = { card: '镜像', balance: '余额', mood: '心情', text: '动态' };
@@ -258,8 +258,8 @@ function renderLogin(ctx) {
 
   const brand = el('div', 'auth-brand');
   const mark = el('div', 'brand-mark big');
-  mark.append(icon('scale', 'icon icon-brand'));
-  brand.append(mark, el('h1', 'auth-title', '行为天平'), el('p', 'auth-sub', '把追星的投入和照顾自己的回响，记在同一个天平上。'));
+  mark.append(icon('coin', 'icon icon-brand'));
+  brand.append(mark, el('h1', 'auth-title', '追星行为银行'), el('p', 'auth-sub', '把追星的投入和照顾自己的回响，记在同一个天平上。'));
   card.append(brand);
 
   const tabs = el('div', 'seg auth-tabs');
@@ -669,12 +669,15 @@ async function renderRecord(ctx) {
     return card;
   }
 
-  // 预设项与「其他」共用一张输入表：自己填时长 / 花费，实时折算星币。
+  // 预设项与「其他」共用一张输入表：消费类只填花费，其余只填时长，实时折算星币。
   function buildAmountForm(category, item) {
     const isSelf = mode === 'self';
     const isOther = !item;
     const prefix = isOther ? 'other' : 'preset';
     const form = el('div', `option-form ${prefix}-form`);
+    const modeInput = category.input === 'money' || category.input === 'hours' ? category.input : (category.id.endsWith('-spend') ? 'money' : 'hours');
+    const isMoney = modeInput === 'money';
+    const emptyHint = isMoney ? '填入花费，自动折算星币' : (isSelf ? '填入时长，自动折算星币' : '填入耗时，自动折算星币');
 
     let titleInput = null;
     if (isOther) {
@@ -696,8 +699,8 @@ async function renderRecord(ctx) {
     moneyInput.step = '1';
     moneyInput.inputMode = 'numeric';
     moneyInput.classList.add(`${prefix}-money`);
-    const grid = el('div', 'custom-grid');
-    grid.append(field(isSelf ? '时长（小时）' : '耗时（小时）', hoursInput), field('花费（元）', moneyInput));
+    const grid = el('div', 'custom-grid single');
+    grid.append(isMoney ? field('花费（元）', moneyInput) : field(isSelf ? '时长（小时）' : '耗时（小时）', hoursInput));
     form.append(grid);
 
     const note = textInput('text', '备注（可选）');
@@ -707,7 +710,7 @@ async function renderRecord(ctx) {
 
     const preview = el('div', `custom-preview${isSelf ? ' earn' : ''}`);
     const previewValue = el('span', 'custom-preview-num', '—');
-    const previewHint = el('span', 'custom-preview-hint', isSelf ? '填入时长或花费，自动折算星币' : '填入耗时或花费，自动折算星币');
+    const previewHint = el('span', 'custom-preview-hint', emptyHint);
     preview.append(el('span', 'custom-preview-label', isSelf ? '预计获得' : '预计消耗'), previewValue, previewHint);
 
     const rule = el('p', 'custom-rule', '');
@@ -720,18 +723,26 @@ async function renderRecord(ctx) {
     function readValue() {
       const hours = Math.min(Math.max(Number(hoursInput.value) || 0, 0), 24);
       const money = Math.min(Math.max(Number(moneyInput.value) || 0, 0), 100000);
-      return { hours, money };
+      return isMoney ? { hours: 0, money } : { hours, money: 0 };
     }
 
     function paintRule() {
       if (isSelf) {
-        rule.textContent = `每 1 小时 = ${customRules.selfPointsPerHour} 星币 · 每 ${customRules.yuanPerPoint} 元 = 1 星币 · 自我关注稳定到账，不受阶梯影响`;
+        rule.textContent = isMoney
+          ? `每 ${customRules.yuanPerPoint} 元 = 1 星币 · 自我关注稳定到账，不受阶梯影响`
+          : `每 1 小时 = ${customRules.selfPointsPerHour} 星币 · 自我关注稳定到账，不受阶梯影响`;
         return;
       }
       const multiplier = tierMultiplier();
+      if (isMoney) {
+        rule.textContent = multiplier > 1
+          ? `当前阶梯 ×${fmtNum(multiplier)} · 每 ${customRules.yuanPerPoint} 元 ≈ ${fmtNum(multiplier)} 星币`
+          : `每 ${customRules.yuanPerPoint} 元 ≈ 1 星币`;
+        return;
+      }
       rule.textContent = multiplier > 1
-        ? `当前阶梯 ×${fmtNum(multiplier)} · 每 1 小时 ≈ ${fmtNum(customRules.pointsPerHour * multiplier)} 星币 · 每 ${customRules.yuanPerPoint} 元 ≈ ${fmtNum(multiplier)} 星币`
-        : `每 1 小时 ≈ ${customRules.pointsPerHour} 星币 · 每 ${customRules.yuanPerPoint} 元 ≈ 1 星币`;
+        ? `当前阶梯 ×${fmtNum(multiplier)} · 每 1 小时 ≈ ${fmtNum(customRules.pointsPerHour * multiplier)} 星币`
+        : `每 1 小时 ≈ ${customRules.pointsPerHour} 星币`;
     }
 
     function paintPreview() {
@@ -739,7 +750,7 @@ async function renderRecord(ctx) {
       if (!hours && !money) {
         previewValue.textContent = '—';
         previewValue.classList.remove('active');
-        previewHint.textContent = isSelf ? '填入时长或花费，自动折算星币' : '填入耗时或花费，自动折算星币';
+        previewHint.textContent = emptyHint;
         paintRule();
         return;
       }
@@ -778,8 +789,8 @@ async function renderRecord(ctx) {
       }
       const { hours, money } = readValue();
       if (!hours && !money) {
-        ctx.toast(isSelf ? '补上时长或花费，星币才能折算' : '补上耗时或花费，星币才能折算', 'error');
-        hoursInput.focus();
+        ctx.toast(`补上${isMoney ? '花费' : (isSelf ? '时长' : '耗时')}，星币才能折算`, 'error');
+        (isMoney ? moneyInput : hoursInput).focus();
         return;
       }
       busy = true;
@@ -1931,8 +1942,7 @@ async function renderMe(ctx) {
   const about = el('section', 'card about-card');
   about.append(
     el('h3', 'card-title', '关于这个站点'),
-    el('p', 'about-text', '「行为天平」记录每天的追星投入和自我照顾，并用「追星心理镜像测试」的十幕情景看见自己在追星里的样子。数据会同步到项目后台，仅用于本次项目的行为倾向分析，管理员可导出汇总数据。'),
-    el('p', 'about-version', '示教版 v0.2 · 镜像题库为 CTB 项目定稿版本，行为清单可继续替换'),
+    el('p', 'about-text', '「追星行为银行」记录每天的追星投入和自我照顾，并用「追星心理镜像测试」的十幕情景看见自己在追星里的样子。数据会同步到项目后台，仅用于本次项目的行为倾向分析，管理员可导出汇总数据。'),
   );
   page.append(about);
   return page;
@@ -2190,8 +2200,8 @@ function renderShell(route) {
   const brand = el('a', 'topbar-brand');
   brand.href = '#/test';
   const mark = el('span', 'brand-mark small');
-  mark.append(icon('scale', 'icon icon-brand'));
-  brand.append(mark, el('span', 'topbar-title', '行为天平'));
+  mark.append(icon('coin', 'icon icon-brand'));
+  brand.append(mark, el('span', 'topbar-title', '追星行为银行'));
 
   const chip = el('a', 'user-chip');
   chip.href = '#/me';
@@ -2246,7 +2256,7 @@ async function render() {
     return;
   }
 
-  document.title = `${route.title} · 行为天平`;
+  document.title = `${route.title} · 追星行为银行`;
   const token = ++renderToken;
   app.textContent = '';
   let main;

@@ -264,6 +264,7 @@ button { font-family: inherit; }
   font-size: calc(22px * var(--site-type));
   letter-spacing: 0.08em;
   line-height: 1.1;
+  white-space: nowrap;
 }
 
 .user-chip {
@@ -562,6 +563,7 @@ button { font-family: inherit; }
 /* ---------- 自定义一笔 ---------- */
 .custom-card { padding: calc(18px * var(--site-space)); border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); }
 .custom-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.custom-grid.single { grid-template-columns: 1fr; }
 .custom-preview {
   display: flex;
   align-items: baseline;
@@ -801,7 +803,6 @@ button { font-family: inherit; }
 
 .about-card { background: color-mix(in srgb, var(--surface) 70%, var(--paper)); }
 .about-text { margin: 8px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.75; }
-.about-version { margin: 10px 0 0; color: color-mix(in srgb, var(--muted) 68%, transparent); font-size: 11px; }
 
 /* ---------- 管理后台 ---------- */
 .stat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
