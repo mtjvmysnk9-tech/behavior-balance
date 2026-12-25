@@ -1979,45 +1979,21 @@ async function renderAdmin(ctx) {
   page.append(stats);
 
   const exportCard = el('section', 'card');
-  exportCard.append(el('h3', 'card-title', '导出数据'), el('p', 'card-sub', 'CSV 可直接用 Excel 打开，已处理中文编码。'));
+  exportCard.append(el('h3', 'card-title', '导出数据'), el('p', 'card-sub', '一次导出全部用户：用户、类型、测试结果、余额、本月计划与最近记录，CSV 可直接用 Excel 打开。'));
   const exportRow = el('div', 'export-row');
-  const recBtn = actionButton('导出全部记录', 'btn btn-dark');
-  recBtn.addEventListener('click', async () => {
-    recBtn.disabled = true;
+  const fullBtn = actionButton('导出完整数据', 'btn btn-dark');
+  fullBtn.addEventListener('click', async () => {
+    fullBtn.disabled = true;
     try {
-      await downloadCsv('/api/admin/export?type=records', 'behavior-records.csv');
-      ctx.toast('记录已开始下载');
+      await downloadCsv('/api/admin/export?type=full', 'behavior-full.csv');
+      ctx.toast('完整数据已开始下载');
     } catch (error) {
       ctx.toast(errorText(error), 'error');
     } finally {
-      recBtn.disabled = false;
+      fullBtn.disabled = false;
     }
   });
-  const userBtn = actionButton('导出用户汇总', 'btn btn-ghost');
-  userBtn.addEventListener('click', async () => {
-    userBtn.disabled = true;
-    try {
-      await downloadCsv('/api/admin/export?type=users', 'behavior-users.csv');
-      ctx.toast('用户汇总已开始下载');
-    } catch (error) {
-      ctx.toast(errorText(error), 'error');
-    } finally {
-      userBtn.disabled = false;
-    }
-  });
-  const testBtn = actionButton('导出测试结果', 'btn btn-ghost');
-  testBtn.addEventListener('click', async () => {
-    testBtn.disabled = true;
-    try {
-      await downloadCsv('/api/admin/export?type=tests', 'behavior-tests.csv');
-      ctx.toast('测试结果已开始下载');
-    } catch (error) {
-      ctx.toast(errorText(error), 'error');
-    } finally {
-      testBtn.disabled = false;
-    }
-  });
-  exportRow.append(recBtn, userBtn, testBtn);
+  exportRow.append(fullBtn);
   exportCard.append(exportRow);
   page.append(exportCard);
 
